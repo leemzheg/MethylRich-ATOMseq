@@ -1,0 +1,9 @@
+sample	label	stage
+SAMPLE001	lung_cancer	IA1
+SAMPLE002	lung_cancer	IA1
+SAMPLE003	lung_cancer	IA2
+SAMPLE004	lung_cancer	IA3
+SAMPLE005	lung_cancer	unknown
+SAMPLE006	healthy	unknown
+SAMPLE007	healthy	unknown
+SAMPLE008	healthy	unknown

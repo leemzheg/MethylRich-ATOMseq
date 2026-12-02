@@ -1,0 +1,151 @@
+# MethylRich-ATOMseq analysis configuration
+# Every path can be absolute or relative to the repository root.
+# Start with config/sample_sheet.example.tsv and the reference files below.
+
+project:
+  name: "MethylRich-ATOMseq"
+  outdir: "results"
+
+input:
+  sample_sheet: "config/sample_sheet.example.tsv"
+  sample_col: "sample"
+  label_col: "label"
+  # Optional separate sheet with corrected stage calls (columns: sample, stage).
+  stage_sheet: ""
+  stage_col: "stage"
+  positive_labels: ["lung_cancer"]
+  negative_labels: ["healthy"]
+
+  # One directory per sequencing batch is allowed. Files must be named
+  # <sample>_1.fq.gz / <sample>_2.fq.gz.
+  fastq_dirs:
+    - "data/fastq"
+  r1_suffix: "_1.fq.gz"
+  r2_suffix: "_2.fq.gz"
+
+reference:
+  # HISAT-3N index prefix (the part before .1.ht2 etc.)
+  genome_fasta: "/path/to/hisat3n_index/hg38"
+  # Bismark bisulfite genome directory
+  bismark_genome: "/path/to/bismark_index"
+  # 300-bp non-overlapping windows with a CG_num column; column 4 is the region ID
+  window_bed: "/path/to/hg38_300bp_windows.CGnum.bed"
+  genome_file: "/path/to/hg38.genome"
+  cpg_bed: "/path/to/hg38_CpG.autosome.gz"
+  # Demo region set: 500 random windows from the first 10,000 (not the study set).
+  # For a full analysis, point this to your own region BED and set
+  # model.h_size / model.w_size to match its dimensions.
+  region_bed: "data/regions_demo_500.bed"
+
+tools:
+  fastp: "fastp"
+  hisat3n: "hisat-3n"
+  samtools: "samtools"
+  bedtools: "bedtools"
+  bismark_methylation_extractor: "bismark_methylation_extractor"
+  deduplicate_bismark: "deduplicate_bismark"
+  python: "/usr/bin/python3"
+  # Official mHapTk command. If it lives in a conda environment, use e.g.
+  # "mamba run -n mhaptk_env mhaptk".
+  mhaptk: "mhaptk"
+
+resources:
+  # Tuned for 64-core / 125-GB node: 4 alignments x 14 threads + 4 post threads.
+  # For a smaller machine, lower cpu_total / max_samples_parallel accordingly.
+  cpu_total: 60
+  mem_gb_total: 120
+  mem_reserve_gb: 12
+  scheduling: "pipeline"
+  max_samples_parallel: 4
+  post_threads: 4
+  stage:
+    fastp:    {threads: 8,  mem_gb: 10}
+    umi:      {threads: 1,  mem_gb: 2}
+    align:    {threads: 14, mem_gb: 14}
+    sort:     {threads: 4,  mem_gb: 20}
+    dedup:    {threads: 4,  mem_gb: 12}
+    calmeth:  {threads: 4,  mem_gb: 8}
+    coverage: {threads: 1,  mem_gb: 8}
+    mhap:     {threads: 1,  mem_gb: 12}
+  stage_timeout_min:
+    fastp: 60
+    umi: 60
+    align: 240
+    sort: 120
+    dedup: 180
+    calmeth: 120
+    coverage: 120
+    mhap: 180
+  oom_retries: 2
+
+ngs:
+  # 0 = all reads; use 2-4 for a smoke test before full runs.
+  data_gb: 0
+  fastp:
+    adapter_r1: "AGATCGGAAGAGCACACGTCTGAACTCCAGTCAC"
+    adapter_r2: "AGATCGGAAGAGCGTCGTGTAGGGAAAGAGTGT"
+    qualified_quality: 15
+    unqualified_percent: 40
+    n_base_limit: 5
+    length_required: 30
+    overlap_len_require: 10
+    umi_len: 10
+  hisat3n:
+    base_change: "C,T"
+    extra_args: ["--ignore-quals", "--no-mixed", "--no-discordant",
+                 "--no-spliced-alignment", "--very-sensitive", "--unique-only",
+                 "--no-softclip"]
+  bismark:
+    dedup_args: ["--bam"]
+    extractor_args: ["--single-end", "--comprehensive", "--bedGraph", "--gzip"]
+
+features:
+  window_size: 300
+  cg_min: 15
+  cg_max: 25
+  min_cpg_depth: 5
+  cpg_rate_decimals: 2
+  channels: ["depth", "meth", "Entropy", "MBS"]
+  tag: "CGnum_15-25"
+  jobs: 8
+  keep_intermediate: false
+  mhap:
+    method: "official"        # official (recommended) or native (cross-check only)
+    kmer: 4
+    mbs_cut: 4
+    min_mapq: 0
+    metrics: ["MM", "PDR", "CHALM", "MBS", "Entropy"]
+
+model:
+  matrix_dir: ""              # default results/features
+  outdir: ""                  # default results/model
+  filter_mode: ""             # default features.tag
+  # Demo geometry for the 500-region BED (20 x 25). For the study region set
+  # (200 x 200), change these to 200 / 200.
+  h_size: 20
+  w_size: 25
+  fit_mode: "crop"
+  top_k: 0
+  folds: 5
+  repeats: 50
+  seed_start: 42
+  epochs: 50
+  patience: 15
+  batch_size: 32
+  lr: 0.001
+  weight_decay: 0.0005
+  loss: "bce"
+  dropout: 0.05
+  channels: [16, 32, 64, 128]  # CNN widths
+  inner_valid_frac: 0.2
+  bootstrap: 2000
+  sens_target: 0.98
+  spec_target: 0.90
+  threshold_method: "loro"
+  parallel:
+    groups: 8
+    threads_per_group: 7
+  baseline:
+    lr_penalty: "l2"
+    lr_C: 0.01
+    lr_max_iter: 300

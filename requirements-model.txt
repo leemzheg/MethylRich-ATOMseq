@@ -1,0 +1,2 @@
+# CPU training is sufficient; install the wheel matching your platform.
+torch>=1.13
