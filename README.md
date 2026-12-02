@@ -1,8 +1,9 @@
 # MethylRich-ATOMseq
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24741219.svg)](https://doi.org/10.5281/zenodo.24741219)
+
 Analysis code for **MethylRich-ATOMseq**, a cfDNA methylation sequencing assay
-for lung cancer detection. The repository covers the three analysis stages used
-in the study:
+for lung cancer detection. The repository covers three stages:
 
 1. **NGS processing** — FASTQ → fastp → UMI → HISAT-3N → deduplication →
    Bismark methylation calling → 300-bp window depth/methylation tables.
@@ -35,14 +36,9 @@ tests/                       synthetic-data tests (no patient data required)
 - Python ≥ 3.8
 - Python packages: `pyyaml`, `numpy`, `pandas`, `scipy`, `scikit-learn`, `pysam`
 - PyTorch ≥ 1.13 (CPU is sufficient) for model training
-- External tools on `PATH`:
-  - [fastp](https://github.com/OpenGene/fastp)
-  - [HISAT-3N](https://github.com/DaehwanKimLab/hisat2) (`hisat-3n`)
-  - `samtools`, `bedtools`
-  - [Bismark](https://github.com/FelixKrueger/Bismark)
-    (`bismark_methylation_extractor`, `deduplicate_bismark`)
-  - [mHapTk](https://github.com/InternetOfMethylation/mHapTk) for the
-    `Entropy` and `MBS` channels
+- External tools on `PATH`: `fastp`, `hisat-3n`, `samtools`, `bedtools`,
+  `bismark_methylation_extractor`, `deduplicate_bismark`, and `mHapTk`
+  (for the `Entropy` and `MBS` channels)
 
 ## Installation
 
@@ -112,9 +108,8 @@ to match its dimensions. A region BED can also be rebuilt from a window BED:
 python -m methylrich features --build-region-bed
 ```
 
-The default demo configuration uses a 20 × 25 grid (500 regions). For a full
-region set, change these values in `config/config.yml` (for example 200 × 200
-for 40,000 regions).
+The demo configuration uses a 20 × 25 grid (500 regions). For a full region set,
+set `h_size` and `w_size` in `config/config.yml` to match the matrix.
 
 ## Quick start
 
@@ -122,7 +117,7 @@ Edit `config/config.yml` first (sample sheet, reference paths, FASTQ directory,
 resource limits). Then:
 
 ```bash
-# 1) NGS: smoke test with 2 Gb per library
+# 1) NGS: small-subset smoke test
 python -m methylrich ngs --samples SAMPLE001 --data-gb 2
 
 # full run for all samples in the sheet
@@ -131,33 +126,20 @@ python -m methylrich ngs
 # 2) Four-channel feature matrices
 python -m methylrich features --samples SAMPLE001
 
-# 3) CNN: 5-fold cross-validation, repeated (8 workers x 7 threads)
-python -m methylrich model --shards 8
+# 3) CNN training and repeated cross-validation
+python -m methylrich model
 
 # Optional: logistic-regression baseline on the same folds
 python -m methylrich model --method lr
 
 # Optional: window-position permutation control
-python -m methylrich model --permute-windows 7
+python -m methylrich model --permute-windows <seed>
 ```
 
-`--data-gb 2` keeps only ~2 Gb of reads per library. A subset is useful to test
-the whole chain quickly; it is **not** enough for the final feature matrices
-because many CpG sites will fall below the 5× depth threshold.
-
-## Resource model
-
-The default configuration is tuned for a 64-core / 125-GB node:
-
-- 4 samples processed in parallel;
-- 14 threads per HISAT-3N alignment (4 × 14 = 56);
-- 4 threads for sort/dedup/methylation post-processing;
-- total 60 threads, leaving headroom for the OS.
-
-The scheduler acquires CPU and memory per stage, retries OOM-killed stages with
-reduced resources, and writes one log per sample and stage. For a smaller
-machine, lower `resources.cpu_total`, `max_samples_parallel`, and
-`stage.align.threads`.
+A subset such as `--data-gb 2` is useful to test the chain quickly; it is **not**
+enough for the final feature matrices because many CpG sites will fall below the
+5× depth threshold. The scheduler uses per-stage CPU and memory quotas; adjust
+`resources` in `config/config.yml` for your machine.
 
 ## Outputs
 
@@ -176,7 +158,7 @@ results/
     mHapTk/03.summary_stat/<tag>.MBS.tsv
   model/
     predictions.tsv          outer-fold predictions
-    inner_predictions.tsv    inner-fold predictions (threshold derivation)
+    inner_predictions.tsv    inner-fold predictions
     fold_metrics.tsv         per-fold AUC, threshold and epoch
     consensus.tsv            per-sample mean score across repeats
     tiers.tsv                low/intermediate/high risk tiers
@@ -187,15 +169,13 @@ results/
 
 ## Model protocol
 
-- Outer loop: stratified 5-fold cross-validation, repeated 50 times
-  (seeds 42–91).
-- Inner loop: each outer training fold is split again (stratified, 20%) for
-  early stopping. Scaling statistics are computed on the inner training set only.
-- Thresholds: leave-one-fold-out. For each fold, the 98%-sensitivity and
-  90%-specificity thresholds are derived from the consensus scores of the other
-  four folds, so the tiered samples never contribute to their own threshold.
-- Consensus score: mean out-of-fold score across all repeats.
-- Confidence intervals: patient-level bootstrap (2,000 resamples).
+- Outer loop: stratified 5-fold cross-validation, repeated.
+- Inner loop: a stratified inner split for early stopping; scaling statistics
+  come from the inner training set only.
+- Thresholds: leave-one-fold-out; the 98%-sensitivity and 90%-specificity
+  thresholds come from the consensus scores of the other folds.
+- Consensus score: mean out-of-fold score across repeats.
+- Confidence intervals: patient-level bootstrap.
 - Risk tiers: `< t_low` low, `[t_low, t_high)` intermediate, `≥ t_high` high.
 
 Performance is cohort-dependent, so this repository does not report a headline
@@ -214,7 +194,7 @@ genomes. The model smoke test requires PyTorch and is skipped otherwise.
 python tests/run_all.py
 ```
 
-The NGS stage needs the external tools and real FASTQ files; a 2-Gb smoke run is
+The NGS stage needs the external tools and real FASTQ files; a small subset is
 the recommended first check on a new server.
 
 ## Data availability
@@ -225,8 +205,12 @@ reference-genome coordinates only.
 
 ## Citation
 
-If you use this code, please cite the corresponding MethylRich-ATOMseq
-publication.
+The archived release is available on Zenodo:
+
+**MethylRich-ATOMseq v0.1.0** — [10.5281/zenodo.24741219](https://doi.org/10.5281/zenodo.24741219)
+
+If you use this code, please cite the accompanying MethylRich-ATOMseq
+publication and the archived release.
 
 ## License
 
